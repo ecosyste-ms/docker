@@ -1,5 +1,6 @@
 <% @meta_title = "Docker Container Analysis" %>
 <% @meta_description = "Discover dependencies, packages, and Linux distributions extracted from hundreds of thousands of public Docker images. Track usage patterns across ecosystems and explore the open source software powering containerized applications." %>
+<% content_for :head, auto_discovery_link_tag(:atom, package_listing_url(format: :atom), title: package_feed_title) %>
 
 <div class="container-sm">
   <h1 class='my-4'>

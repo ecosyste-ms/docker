@@ -1,6 +1,14 @@
 module ApplicationHelper
   include Pagy::Frontend
-  
+
+  def package_listing_url(format: nil)
+    url_for(request.path_parameters.merge(format: format, only_path: false, params: request.query_parameters.except('format', 'page')))
+  end
+
+  def package_feed_title
+    "Docker images"
+  end
+
   def pkg_type_to_host(pkg_type)
     case pkg_type
     when 'maven'

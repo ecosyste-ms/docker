@@ -56,6 +56,36 @@ class PackagesControllerTest < ActionDispatch::IntegrationTest
       assert_response :success
     end
     
+    should "link and render an atom feed for the filtered image list" do
+      get packages_path(query: 'redis', page: 1)
+
+      assert_response :success
+      link = css_select('head link[rel="alternate"][type="application/atom+xml"]').sole
+      assert_includes link['href'], 'query=redis'
+      assert_not_includes link['href'], 'page='
+
+      get link['href']
+
+      assert_response :success
+      assert_equal 'application/atom+xml', response.media_type
+      assert_nil assigns(:stats)
+      feed = Nokogiri::XML(response.body) { |config| config.strict }
+      namespaces = { 'a' => 'http://www.w3.org/2005/Atom' }
+      entries = feed.xpath('/a:feed/a:entry', namespaces)
+
+      assert_equal [@package.name], entries.map { |entry| entry.at_xpath('a:title', namespaces).text }
+      assert_equal [package_url(@package.name)], entries.map { |entry| entry.at_xpath('a:id', namespaces).text }
+      assert_equal @package.description, entries.first.at_xpath('a:summary', namespaces).text
+      assert_equal link['href'], feed.at_xpath('/a:feed/a:link[@rel="self"]', namespaces)['href']
+      alternate = URI(feed.at_xpath('/a:feed/a:link[@rel="alternate"]', namespaces)['href'])
+      assert_equal packages_path, alternate.path
+      assert_includes alternate.query, 'query=redis'
+      assert_not_includes alternate.query, 'page='
+
+      get link['href'], headers: { 'If-None-Match' => response.headers['ETag'] }
+      assert_response :not_modified
+    end
+
     should "paginate results" do
       create_list(:package, 30, :with_sbom)
 

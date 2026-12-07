@@ -16,19 +16,23 @@ class PackagesController < ApplicationController
 
     @pagy, @packages = pagy_countless(scope)
 
-    # Stats for homepage - cache for 1 day
-    @stats = Rails.cache.fetch('homepage_stats', expires_in: 1.day) do
-      {
-        total_packages: Package.fast_total,
-        total_versions: Version.fast_total,
-        total_distros: Distro.fast_total,
-        total_dependencies: Dependency.fast_total,
-        total_ecosystems: PackageUsage.distinct.count(:ecosystem),
-        total_sboms: Sbom.fast_total
-      }
-    end
+    if request.format.atom?
+      render "packages/feed" if stale?(@packages, public: true)
+    else
+      # Stats for homepage - cache for 1 day
+      @stats = Rails.cache.fetch('homepage_stats', expires_in: 1.day) do
+        {
+          total_packages: Package.fast_total,
+          total_versions: Version.fast_total,
+          total_distros: Distro.fast_total,
+          total_dependencies: Dependency.fast_total,
+          total_ecosystems: PackageUsage.distinct.count(:ecosystem),
+          total_sboms: Sbom.fast_total
+        }
+      end
 
-    fresh_when(@packages, public: true)
+      fresh_when(@packages, public: true)
+    end
   end
 
   def show
