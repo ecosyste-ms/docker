@@ -17,7 +17,7 @@ class PackagesController < ApplicationController
     @pagy, @packages = pagy_countless(scope)
 
     if request.format.atom?
-      render "packages/feed" if stale?(@packages, public: true)
+      render "packages/feed" if stale?(etag: @packages, public: true)
     else
       # Stats for homepage - cache for 1 day
       @stats = Rails.cache.fetch('homepage_stats', expires_in: 1.day) do

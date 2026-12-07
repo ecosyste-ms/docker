@@ -86,6 +86,23 @@ class PackagesControllerTest < ActionDispatch::IntegrationTest
       assert_response :not_modified
     end
 
+    should "not use last-modified alone to validate a feed after an image is removed" do
+      older_package = create(:package, :with_sbom, name: 'older-image')
+      @package.update_column(:updated_at, 2.minutes.ago)
+      older_package.update_column(:updated_at, 10.minutes.ago)
+
+      get packages_path(format: :atom)
+      assert_response :success
+      assert_includes response.body, @package.name
+
+      @package.destroy!
+
+      get packages_path(format: :atom), headers: { 'If-Modified-Since' => Time.now.httpdate }
+      assert_response :success
+      assert_not_includes response.body, @package.name
+      assert_includes response.body, older_package.name
+    end
+
     should "paginate results" do
       create_list(:package, 30, :with_sbom)
 
