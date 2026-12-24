@@ -22,7 +22,7 @@ class PackageUsage < ApplicationRecord
   end
 
   def fetch_downloads_count
-    @downloads_count ||= Dependency.where(ecosystem: ecosystem, package_name: name).distinct(:package_id).joins(:package).sum('packages.downloads')
+    @downloads_count ||= Package.where(id: Dependency.where(ecosystem: ecosystem, package_name: name).select(:package_id)).sum(:downloads)
   end
 
   def update_counts
