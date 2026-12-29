@@ -56,7 +56,7 @@ class Package < ApplicationRecord
 
   def self.sync_popular
     cursor = REDIS.get('sync_popular_cursor') || '1970-01-01T00:00:00Z'
-    url = "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=#{CGI.escape(cursor)}&per_page=100"
+    url = "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=#{CGI.escape(cursor)}&per_page=100&compact=true"
     response = Faraday.get(url) do |req|
       req.headers['X-API-Key'] = ENV['ECOSYSTEMS_API_KEY'] if ENV['ECOSYSTEMS_API_KEY']
     end
