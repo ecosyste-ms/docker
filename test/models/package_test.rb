@@ -178,15 +178,16 @@ class PackageTest < ActiveSupport::TestCase
     REDIS.stubs(:get).with('sync_popular_cursor').returns(nil)
     Package.any_instance.stubs(:sync)
 
-    stub_request(:get, "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=1970-01-01T00%3A00%3A00Z&per_page=100")
+    stub_request(:get, "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=1970-01-01T00%3A00%3A00Z&per_page=100&compact=true")
       .to_return(status: 200, body: [
         { name: "library/alpine", downloads: 1000, updated_at: "2026-11-01T00:00:00Z" },
         { name: "library/removed", downloads: 500, status: "removed", updated_at: "2026-11-02T00:00:00Z" },
         { name: "library/zero", downloads: 0, updated_at: "2026-11-03T00:00:00Z" },
         { name: "library/busybox", downloads: 2000, updated_at: "2026-11-04T00:00:00Z" },
+        { name: "library/skipped", downloads: 0, updated_at: "2026-11-05T00:00:00Z" },
       ].to_json)
 
-    REDIS.expects(:set).with('sync_popular_cursor', '2026-11-04T00:00:00Z')
+    REDIS.expects(:set).with('sync_popular_cursor', '2026-11-05T00:00:00Z')
 
     Package.sync_popular
 
@@ -200,7 +201,7 @@ class PackageTest < ActiveSupport::TestCase
     REDIS.stubs(:get).with('sync_popular_cursor').returns('2026-11-04T00:00:00Z')
     REDIS.expects(:set).never
 
-    stub_request(:get, "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=2026-11-04T00%3A00%3A00Z&per_page=100")
+    stub_request(:get, "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=2026-11-04T00%3A00%3A00Z&per_page=100&compact=true")
       .to_return(status: 200, body: [].to_json)
 
     Package.sync_popular
@@ -210,7 +211,7 @@ class PackageTest < ActiveSupport::TestCase
     REDIS.stubs(:get).with('sync_popular_cursor').returns('2026-11-01T00:07:11.830Z')
     Package.any_instance.stubs(:sync)
 
-    stub_request(:get, "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=2026-11-01T00%3A07%3A11.830Z&per_page=100")
+    stub_request(:get, "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=2026-11-01T00%3A07%3A11.830Z&per_page=100&compact=true")
       .to_return(status: 200, body: [{ name: "library/stuck", downloads: 1, updated_at: "2026-11-01T00:07:11.830Z" }].to_json)
 
     REDIS.expects(:set).with('sync_popular_cursor', '2026-11-01T00:07:11.831Z')
