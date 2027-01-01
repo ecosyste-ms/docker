@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2025_11_18_120634) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_115800) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -86,6 +86,7 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_18_120634) do
     t.json "package"
     t.datetime "package_last_synced_at"
     t.datetime "updated_at", null: false
+    t.index ["ecosystem", "dependents_count"], name: "index_package_usages_on_ecosystem_and_dependents_count", order: { dependents_count: :desc }
     t.index ["ecosystem", "name"], name: "index_package_usages_on_ecosystem_and_name", unique: true
   end
 
@@ -103,6 +104,7 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_18_120634) do
     t.string "status"
     t.datetime "updated_at", null: false
     t.integer "versions_count"
+    t.index ["last_synced_at"], name: "index_packages_on_last_synced_at", order: "DESC NULLS LAST", where: "(has_sbom = true)"
     t.index ["name"], name: "index_packages_on_name", unique: true
   end
 
