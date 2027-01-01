@@ -1,6 +1,12 @@
 class Ecosystem < ApplicationRecord
   validates :name, presence: true, uniqueness: true
 
+  def self.active_count
+    return PackageUsage.distinct.count(:ecosystem) unless exists?
+
+    where("EXISTS (SELECT 1 FROM package_usages WHERE package_usages.ecosystem = ecosystems.name)").count
+  end
+
   def self.refresh_stats
     PackageUsage.group(:ecosystem).pluck(
       Arel.sql('ecosystem'),

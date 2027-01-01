@@ -28,7 +28,7 @@
 
   <div class="row my-4">
     <div class="col-md-8">
-      <% if @version.dependencies.any? %>
+      <% if @version.dependencies.load.any? %>
         <h2>Dependencies</h2>
 
           <% groups = @version.dependencies.group_by{|d| d.ecosystem} %>
@@ -69,9 +69,9 @@
 
     <div class="col-md-4">
       <% distro_data = @version.distro_data %>
+      <% distro_record = @version.distro_record(distro_data) %>
       <% if distro_data.present? %>
         <h3>Distribution Information</h3>
-        <% distro_record = @version.distro_record %>
         <% if distro_record.present? %>
           <p>
             <%= link_to distro_data['prettyName'], distro_path(distro_record.slug), class: 'btn btn-sm btn-outline-primary' %>
@@ -88,7 +88,6 @@
       <% elsif @version.distro.present? %>
         <h3>Distribution</h3>
         <p>
-          <% distro_record = @version.distro_record %>
           <% if distro_record.present? %>
             <%= link_to @version.distro, distro_path(distro_record.slug), class: 'btn btn-sm btn-outline-primary' %>
           <% else %>
