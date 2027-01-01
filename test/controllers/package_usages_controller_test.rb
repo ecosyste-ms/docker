@@ -9,6 +9,30 @@ class PackageUsagesControllerTest < ActionDispatch::IntegrationTest
     @gem = create(:ecosystem, :gem)
   end
 
+  test "dependent images reuse dependency results but show current package details" do
+    Rails.stubs(:cache).returns(ActiveSupport::Cache::MemoryStore.new)
+    usage = create(:package_usage, name: "express")
+    image = create(:package, name: "library/node")
+    version = create(:version, package: image)
+    dependency = create(:dependency, :express, package: image, version: version,
+                        purl: "pkg:npm/express@4.18.2?arch=amd64")
+    path = package_usage_path(usage.ecosystem, usage.name)
+
+    get path
+    assert_response :success
+    assert_includes response.body, "arch: amd64"
+    image.update!(description: "New image description")
+    dependency.update!(requirements: "4.19.0")
+    assert_no_queries_match(/FROM "dependencies"/) { get path }
+    assert_includes response.body, "New image description"
+    assert_includes response.body, "version: 4.18.2"
+
+    travel 16.minutes do
+      get path
+      assert_includes response.body, "version: 4.19.0"
+    end
+  end
+
   context "GET #index" do
     should "return successful response" do
       get package_usages_path

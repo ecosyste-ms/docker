@@ -17,6 +17,20 @@ class PackageUsage < ApplicationRecord
     Dependency.where(ecosystem: ecosystem, package_name: name)
   end
 
+  def dependent_images
+    groups = Rails.cache.fetch([self, "dependent_images"], expires_in: 15.minutes) do
+      rows = dependencies.limit(100).select(:package_id, :requirements, :purl)
+      rows.group_by(&:package_id).transform_values do |entries|
+        [entries.map(&:requirements).uniq, entries.first.package_url.qualifiers]
+      end
+    end
+
+    packages = Package.where(id: groups.keys).index_by(&:id)
+    groups.filter_map do |id, (requirements, qualifiers)|
+      [packages[id], requirements, qualifiers] if packages[id]
+    end
+  end
+
   def fetch_dependents_count
     @dependents_count ||= Dependency.where(ecosystem: ecosystem, package_name: name).distinct.count(:package_id)
   end

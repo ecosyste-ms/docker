@@ -20,10 +20,7 @@
     <%= link_to 'JSON', api_v1_package_usage_url(@ecosystem, @package_name) %>
   </p>
 
-  <% @dependencies.group_by{|d| d.package }.each do |package, dependencies| %>
-    <% next if package.nil? %>
-    <% dependency = dependencies.first %>
-    
+  <% @package_usage.dependent_images.each do |package, requirements, qualifiers| %>
     <div class="card mb-3">
       <div class="card-body">
         <h5 class="card-title">
@@ -40,10 +37,10 @@
         <small class='text-muted'>
         <ul>
           <li>
-            version: <%= dependencies.map(&:requirements).uniq.join(', ') %>
+            version: <%= requirements.join(', ') %>
           </li>
-          <% if dependency.package_url.qualifiers %>
-            <% dependency.package_url.qualifiers.each do |k,v| %>
+          <% if qualifiers %>
+            <% qualifiers.each do |k,v| %>
               <li>
                 <%= k %>: <%= v %>
               </li>
