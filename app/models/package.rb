@@ -105,12 +105,12 @@ class Package < ApplicationRecord
     published_at = json["latest_release_published_at"]
 
     version = versions.find_or_create_by!(number: number)
-    version.published_at = published_at
-    if version.will_save_change_to_published_at?
-      version.syft_version = nil
-      version.last_synced_error = nil
+    version.with_lock do
+      version.published_at = published_at
+      if version.will_save_change_to_published_at?
+        version.update!(syft_version: nil, last_synced_error: nil)
+      end
     end
-    version.save! if version.changed?
     version.parse_sbom_async(queue: sbom_queue) if sbom_queue || ParseSbomWorker.available_slots.positive?
 
     self.update(
@@ -151,7 +151,11 @@ class Package < ApplicationRecord
       Version.upsert_all(
         version_records,
         unique_by: [:package_id, :number],
-        update_only: [:published_at]
+        on_duplicate: Arel.sql(<<~SQL)
+          published_at = EXCLUDED.published_at, updated_at = EXCLUDED.updated_at,
+          syft_version = NULL, last_synced_error = NULL
+          WHERE versions.published_at IS DISTINCT FROM EXCLUDED.published_at
+        SQL
       )
 
       # If parse_sbom is requested, find versions that need parsing
@@ -159,7 +163,7 @@ class Package < ApplicationRecord
         version_numbers = versions_data.map { |v| v['number'] }
         versions_needing_sbom = versions.where(number: version_numbers)
                                         .left_joins(:sbom_record)
-                                        .where('sboms.id IS NULL OR versions.syft_version != ?', Package.syft_version)
+                                        .where('sboms.id IS NULL OR versions.syft_version IS DISTINCT FROM ?', Package.syft_version)
 
         version_ids_to_parse.concat(versions_needing_sbom.pluck(:id))
       end

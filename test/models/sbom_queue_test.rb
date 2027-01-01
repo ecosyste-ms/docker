@@ -147,11 +147,61 @@ class SbomQueueTest < ActiveSupport::TestCase
     @version.update!(last_synced_at: 1.hour.ago, last_synced_error: "timeout")
     ParseSbomWorker.expects(:perform_async).never
     Package.ensure_popular_have_sboms
-    Version.any_instance.expects(:parse_sbom).once
+    Version.any_instance.expects(:parse_sbom).never
     ParseSbomWorker.new.perform(@version.id)
     travel 1.day do
+      Version.any_instance.expects(:parse_sbom).once
       ParseSbomWorker.new.perform(@version.id)
     end
+  end
+
+  test "bulk sync invalidates only republished tags before a latest release sync" do
+    @version.create_sbom_record!(data: { artifacts: [] })
+    @version.update!(last_synced_at: 1.hour.ago, syft_version: "current", last_synced_error: "timeout")
+    unchanged = create(:version, package: @package, number: "stable", published_at: nil,
+                       syft_version: "current", last_synced_error: "timeout")
+    published = 2.hours.ago.iso8601
+    stub_request(:get, "#{@package.packages_api_url}/versions?page=1&per_page=100").to_return(body: [
+      { number: @version.number, published_at: published },
+      { number: unchanged.number, published_at: nil }
+    ].to_json)
+    stub_request(:get, "#{@package.packages_api_url}/versions?page=2&per_page=100").to_return(body: "[]")
+    stub_request(:get, @package.packages_api_url).to_return(body: {
+      latest_release_number: @version.number, latest_release_published_at: published
+    }.to_json)
+
+    @package.sync_all_versions
+    assert_nil @version.reload.syft_version
+    assert_nil @version.last_synced_error
+    assert_equal "current", unchanged.reload.syft_version
+    assert_equal "timeout", unchanged.last_synced_error
+    ParseSbomWorker.expects(:perform_async).with(@version.id)
+    SyncPackageWorker.new.perform(@package.id)
+  end
+
+  test "a scan completed after the version lookup is invalidated on republication" do
+    @version.create_sbom_record!(data: { artifacts: [] })
+    @package.versions.stubs(:find_or_create_by!).returns(@version)
+    Version.where(id: @version.id).update_all(syft_version: "current", last_synced_at: 1.hour.ago)
+    stub_request(:get, @package.packages_api_url).to_return(body: {
+      latest_release_number: @version.number, latest_release_published_at: 2.hours.ago.iso8601
+    }.to_json)
+    @package.sync
+    assert_nil @version.reload.syft_version
+    assert @version.needs_sbom?
+  ensure
+    ParseSbomWorker.clear
+  end
+
+  test "bulk parsing queues a republished tag that already has an SBOM" do
+    @version.create_sbom_record!(data: { artifacts: [] })
+    @version.update!(syft_version: "current", last_synced_at: 1.hour.ago)
+    stub_request(:get, "#{@package.packages_api_url}/versions?page=1&per_page=100").to_return(body: [
+      { number: @version.number, published_at: 2.hours.ago.iso8601 }
+    ].to_json)
+    stub_request(:get, "#{@package.packages_api_url}/versions?page=2&per_page=100").to_return(body: "[]")
+    ParseSbomWorker.expects(:perform_async).with(@version.id)
+    @package.sync_all_versions(parse_sbom: true)
   end
 
   test "a changed publication date before the last scan still invalidates the scan" do
