@@ -76,8 +76,11 @@ class Version < ApplicationRecord
     sbom_record&.data
   end
 
-  def parse_sbom_async
-    ParseSbomWorker.perform_async(id) if needs_sbom?
+  def parse_sbom_async(queue: nil)
+    return unless needs_sbom?
+
+    worker = queue ? ParseSbomWorker.set(queue: queue) : ParseSbomWorker
+    worker.perform_async(id)
   end
 
   def needs_sbom?

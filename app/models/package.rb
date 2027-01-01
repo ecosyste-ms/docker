@@ -28,7 +28,7 @@ class Package < ApplicationRecord
     name
   end
 
-  def sync(all_versions: false)
+  def sync(all_versions: false, sbom_queue: nil)
     response = Faraday.get(packages_api_url) do |req|
       req.headers['X-API-Key'] = ENV['ECOSYSTEMS_API_KEY'] if ENV['ECOSYSTEMS_API_KEY']
     end
@@ -46,7 +46,7 @@ class Package < ApplicationRecord
     if all_versions
       sync_all_versions
     else
-      sync_latest_release(json)
+      sync_latest_release(json, sbom_queue)
     end
   end
 
@@ -55,6 +55,8 @@ class Package < ApplicationRecord
   end
 
   def self.sync_popular
+    return if ParseSbomWorker.available_slots('popular') < 100
+
     cursor = REDIS.get('sync_popular_cursor') || '1970-01-01T00:00:00Z'
     url = "https://packages.ecosyste.ms/api/v1/registries/hub.docker.com/packages?sort=updated_at&order=asc&updated_after=#{CGI.escape(cursor)}&per_page=100&compact=true"
     response = Faraday.get(url) do |req|
@@ -72,7 +74,7 @@ class Package < ApplicationRecord
         downloads: package["downloads"],
         repository_url: package["repository_url"]
       })
-      p.sync rescue nil
+      p.sync(sbom_queue: 'popular') rescue nil
     end
     next_cursor = json.last['updated_at']
     next_cursor = (Time.iso8601(cursor) + 0.001).utc.iso8601(3) if next_cursor == cursor
@@ -80,7 +82,10 @@ class Package < ApplicationRecord
   end
 
   def self.resync_outdated
-    Package.active.order('last_synced_at ASC').limit(300).each(&:sync_async)
+    available = 300 - Sidekiq::Queue.new('sync').size
+    return if available <= 0
+
+    active.order('last_synced_at ASC').limit(available).each(&:sync_async)
   end
 
   def packages_api_url
@@ -95,7 +100,7 @@ class Package < ApplicationRecord
     versions.order('published_at DESC nulls last, created_at desc').first
   end
 
-  def sync_latest_release(json)
+  def sync_latest_release(json, sbom_queue)
     number = json["latest_release_number"] || "latest"
     published_at = json["latest_release_published_at"]
 
@@ -106,7 +111,7 @@ class Package < ApplicationRecord
       version.last_synced_error = nil
     end
     version.save! if version.changed?
-    version.parse_sbom_async
+    version.parse_sbom_async(queue: sbom_queue) if sbom_queue || ParseSbomWorker.available_slots.positive?
 
     self.update(
       latest_release_number: number,
