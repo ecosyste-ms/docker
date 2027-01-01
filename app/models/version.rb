@@ -71,11 +71,24 @@ class Version < ApplicationRecord
     sbom_record&.data
   end
 
-  def parse_sbom_async
-    ParseSbomWorker.perform_async(self.id)
+  def parse_sbom_async(queue: nil)
+    return unless needs_sbom?
+
+    worker = queue ? ParseSbomWorker.set(queue: queue) : ParseSbomWorker
+    worker.perform_async(id)
+  end
+
+  def needs_sbom?
+    return true unless last_synced_at
+    return true if published_at && published_at > last_synced_at
+    return last_synced_at < 1.day.ago if last_synced_error.present?
+    return true if published_at.nil? && last_synced_at < 1.day.ago
+
+    syft_version.nil? || outdated? || !Sbom.exists?(version_id: id)
   end
 
   def parse_sbom
+    scanned_publication = published_at
     image_name = "#{self.package.name}:#{self.number}"
 
     stdout, status = Open3.capture2('timeout', '15m', 'syft', image_name, '--quiet', '--output', 'syft-json')
@@ -88,7 +101,9 @@ class Version < ApplicationRecord
 
     json = JSON.parse(stdout)
 
-    transaction do
+    with_lock do
+      next if published_at != scanned_publication
+
       self.distro_name = json.dig('distro', 'prettyName')
       self.syft_version = json.dig('descriptor', 'version')
       self.artifacts_count = extract_purls_from_json(json).count
@@ -111,10 +126,11 @@ class Version < ApplicationRecord
 
       save_dependencies
     end
-  rescue Timeout::Error => e
-    update(last_synced_at: Time.now, last_synced_error: "Timeout after 15 minutes")
-  rescue => e
-    update(last_synced_at: Time.now, last_synced_error: "#{e.class}: #{e.message}")
+  rescue StandardError => e
+    error = e.is_a?(Timeout::Error) ? "Timeout after 15 minutes" : "#{e.class}: #{e.message}"
+    now = Time.current
+    Version.where(id: id, published_at: scanned_publication)
+           .update_all(last_synced_at: now, last_synced_error: error, updated_at: now)
   end
   
   private

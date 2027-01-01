@@ -1,6 +1,10 @@
 require "test_helper"
 
 class PackageTest < ActiveSupport::TestCase
+  setup do
+    ParseSbomWorker.stubs(:available_slots).with('popular').returns(300)
+  end
+
   test "created_after scope returns packages created after given time" do
     cutoff_time = Time.current
 

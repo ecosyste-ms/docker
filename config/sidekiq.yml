@@ -1,5 +1,6 @@
 ---
 :concurrency: 2
 :queues:
-  - sync
-  - default
+  - [sync, 4]
+  - [popular, 2]
+  - [default, 1]
