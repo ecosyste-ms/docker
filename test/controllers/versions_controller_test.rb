@@ -95,8 +95,10 @@ class VersionsControllerTest < ActionDispatch::IntegrationTest
       get package_version_path(@package.name, @version.number)
       etag = response.headers['ETag']
       
-      get package_version_path(@package.name, @version.number), 
-          headers: { 'HTTP_IF_NONE_MATCH' => etag }
+      assert_no_queries_match(/FROM "(dependencies|sboms)"/) do
+        get package_version_path(@package.name, @version.number),
+            headers: { 'HTTP_IF_NONE_MATCH' => etag }
+      end
       
       assert_response :not_modified
     end
@@ -146,6 +148,23 @@ class VersionsControllerTest < ActionDispatch::IntegrationTest
         }
       end
       
+      should "render distro details and match by ID without fetching the full SBOM" do
+        distro = create(:distro, :ubuntu, id_field: "ubuntu", version_id: "22.04", variant_id: nil)
+        @version.update!(distro_name: "Ubuntu 22.04.1 LTS (Jammy)")
+        @sbom_data["distro"] = {
+          "id" => "ubuntu", "versionID" => "22.04", "prettyName" => @version.distro_name,
+          "versionCodename" => "jammy"
+        }
+        @version.create_sbom_record!(data: @sbom_data)
+
+        assert_no_queries_match(/SELECT "sboms"\.\*|SELECT "sboms"\."data" FROM/) do
+          get package_version_path(@package.name, @version.number)
+        end
+        assert_response :success
+        assert_includes response.body, distro_path(distro.slug)
+        assert_includes response.body, "jammy"
+      end
+
       should "display version with SBOM structure" do
         @version.create_sbom_record!(data: @sbom_data)
         @version.update!(

@@ -27,22 +27,18 @@ class Version < ApplicationRecord
     distro_name
   end
 
-  def distro_record
+  def distro_record(data = distro_data)
     return nil unless distro_name.present?
 
     # Try exact match first
     distro = Distro.find_by(pretty_name: distro_name)
     return distro if distro
 
-    # If no exact match and we have SBOM data, try matching on ID + VERSION_ID
-    return nil unless has_sbom?
+    return nil unless data
 
-    distro_data = sbom_data&.dig('distro')
-    return nil unless distro_data
-
-    id_field = distro_data['id']
-    version_id = distro_data['versionID']
-    variant_id = distro_data['variantID']
+    id_field = data['id']
+    version_id = data['versionID']
+    variant_id = data['variantID']
 
     return nil unless id_field && version_id
 
@@ -55,8 +51,7 @@ class Version < ApplicationRecord
   end
 
   def distro_data
-    return nil unless sbom_data.present?
-    sbom_data.dig('distro')
+    Sbom.where(version_id: id).pick(Arel.sql("data -> 'distro'"))
   end
 
   def syft_version

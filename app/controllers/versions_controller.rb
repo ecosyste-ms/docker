@@ -15,7 +15,7 @@ class VersionsController < ApplicationController
   def show
     @package = Package.find_by_name(params[:package_id])
     raise ActiveRecord::RecordNotFound unless @package
-    @version = @package.versions.where(number: params[:id]).includes(:dependencies).first
+    @version = @package.versions.find_by(number: params[:id])
     raise ActiveRecord::RecordNotFound unless @version
     fresh_when(@version, public: true)
   end
