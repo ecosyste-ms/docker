@@ -20,7 +20,7 @@
     <%= link_to 'JSON', api_v1_package_usage_url(@ecosystem, @package_name) %>
   </p>
 
-  <% @package_usage.dependent_images.each do |package, requirements, qualifiers| %>
+  <% @dependent_images.each do |package, requirements, qualifiers| %>
     <div class="card mb-3">
       <div class="card-body">
         <h5 class="card-title">

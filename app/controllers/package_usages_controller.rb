@@ -30,6 +30,10 @@ class PackageUsagesController < ApplicationController
     @package_name = params[:id]
     @package_usage = PackageUsage.find_or_create_by_ecosystem_and_name(@ecosystem, @package_name)
     raise ActiveRecord::RecordNotFound unless @package_usage
-    fresh_when(@package_usage, public: true)
+    as_of = @package_usage.dependent_images_updated_at
+    etag = @package_usage.dependent_images_cache_key(as_of)
+    if stale?(etag: etag, last_modified: as_of, public: true)
+      @dependent_images = @package_usage.dependent_images(as_of)
+    end
   end
 end

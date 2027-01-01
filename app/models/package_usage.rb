@@ -1,4 +1,7 @@
 class PackageUsage < ApplicationRecord
+  IMAGE_CACHE_PERIOD = 15.minutes.to_i
+  IMAGE_CACHE = ActiveSupport::Cache::MemoryStore.new(size: 16.megabytes, expires_in: IMAGE_CACHE_PERIOD)
+
   validates :ecosystem, presence: true
   validates :name, presence: true
 
@@ -17,8 +20,17 @@ class PackageUsage < ApplicationRecord
     Dependency.where(ecosystem: ecosystem, package_name: name)
   end
 
-  def dependent_images
-    groups = Rails.cache.fetch([self, "dependent_images"], expires_in: 15.minutes) do
+  def dependent_images_updated_at
+    now = Time.current.to_i
+    [updated_at, Time.at(now - now % IMAGE_CACHE_PERIOD)].max
+  end
+
+  def dependent_images_cache_key(as_of)
+    [cache_key_with_version, dependents_count, downloads_count, as_of.to_i]
+  end
+
+  def dependent_images(as_of)
+    groups = IMAGE_CACHE.fetch(dependent_images_cache_key(as_of)) do
       rows = dependencies.limit(100).select(:package_id, :requirements, :purl)
       rows.group_by(&:package_id).transform_values do |entries|
         [entries.map(&:requirements).uniq, entries.first.package_url.qualifiers]
