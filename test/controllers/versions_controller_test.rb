@@ -165,6 +165,17 @@ class VersionsControllerTest < ActionDispatch::IntegrationTest
         assert_includes response.body, "jammy"
       end
 
+      should "fall back to the stored distro name when SBOM distro is missing or null" do
+        @version.update!(distro_name: "Example Linux")
+        sbom = @version.create_sbom_record!(data: @sbom_data.except("distro"))
+        get package_version_path(@package.name, @version.number)
+        assert_includes response.body, "Example Linux"
+
+        sbom.update!(data: @sbom_data.merge("distro" => nil))
+        get package_version_path(@package.name, @version.number)
+        assert_includes response.body, "Example Linux"
+      end
+
       should "display version with SBOM structure" do
         @version.create_sbom_record!(data: @sbom_data)
         @version.update!(
