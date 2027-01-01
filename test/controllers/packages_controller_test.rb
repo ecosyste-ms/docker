@@ -11,10 +11,18 @@ class PackagesControllerTest < ActionDispatch::IntegrationTest
   end
 
   context "GET #index" do
-    should "use the daily ecosystem totals without scanning package usages" do
+    should "exclude retired ecosystems without recounting distinct package usages" do
       create(:ecosystem, :npm)
-      assert_no_queries_match(/FROM "package_usages"/) { get packages_path }
-      assert_equal Ecosystem.count, assigns(:stats)[:total_ecosystems]
+      create(:ecosystem, :gem)
+      create_list(:package_usage, 2, :npm)
+      assert_no_queries_match(/COUNT\(DISTINCT/i) { get packages_path }
+      assert_equal 1, assigns(:stats)[:total_ecosystems]
+    end
+
+    should "count available ecosystems before the first daily refresh" do
+      create_list(:package_usage, 2, :npm)
+      get packages_path
+      assert_equal 1, assigns(:stats)[:total_ecosystems]
     end
 
     should "return successful response" do

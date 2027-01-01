@@ -23,7 +23,7 @@ class PackagesController < ApplicationController
         total_versions: Version.fast_total,
         total_distros: Distro.fast_total,
         total_dependencies: Dependency.fast_total,
-        total_ecosystems: Ecosystem.count,
+        total_ecosystems: Ecosystem.active_count,
         total_sboms: Sbom.fast_total
       }
     end
