@@ -21,7 +21,7 @@ class SbomQueueTest < ActiveSupport::TestCase
     @version = create(:version, package: @package, number: @package.latest_release_number)
   end
 
-  test "old scans pause the cursor but metadata still refreshes" do
+  test "old scans pause the cursor and backfill but metadata still refreshes" do
     @queue.stubs(:latency).returns(1.hour.to_i)
     REDIS.expects(:get).never
     ParseSbomWorker.expects(:perform_async).never
@@ -35,6 +35,7 @@ class SbomQueueTest < ActiveSupport::TestCase
     SyncPackageWorker.drain
     assert_equal "Fresh metadata", @package.reload.description
     assert_equal "2.0", @package.latest_release_number
+    Package.ensure_popular_have_sboms
   ensure
     SyncPackageWorker.clear
   end
@@ -46,6 +47,40 @@ class SbomQueueTest < ActiveSupport::TestCase
     create(:package, last_synced_at: 1.day.ago)
     SyncPackageWorker.expects(:perform_async).with(@package.id).once
     Package.resync_outdated
+  end
+
+  test "backfill finds an eligible release beyond a thousand missing or failed releases" do
+    ids = Package.insert_all!(1000.times.map do |i|
+      { name: "unavailable-#{i}", downloads: @package.downloads + 1, latest_release_number: "latest" }
+    end, returning: %w[id]).rows.flatten
+    Version.insert_all!(ids.take(500).map do |id|
+      { package_id: id, number: "latest", last_synced_at: 2.hours.ago, last_synced_error: "failed" }
+    end)
+    ParseSbomWorker.expects(:perform_async).with(@version.id).returns("jid")
+    result = Package.ensure_popular_have_sboms(limit: 1)
+    assert_equal 1, result[:total_processed]
+    assert_equal 1, result[:enqueued_for_parsing]
+  end
+
+  test "backfill only fills remaining space and counts accepted jobs" do
+    @queue.stubs(:size).returns(299)
+    other = create(:package, downloads: 1)
+    create(:version, package: other, number: other.latest_release_number)
+    ParseSbomWorker.expects(:perform_async).with(@version.id).returns("jid")
+    result = Package.ensure_popular_have_sboms(limit: 150)
+    assert_equal 1, result[:total_processed]
+    assert_equal 1, result[:enqueued_for_parsing]
+  end
+
+  test "backfill moves past failures and duplicate jobs to the next eligible image" do
+    @version.update!(last_synced_at: 1.hour.ago, last_synced_error: "timeout")
+    other = create(:package, downloads: 50)
+    duplicate = create(:version, package: other, number: other.latest_release_number)
+    eligible = create(:version, package: create(:package, downloads: 10, latest_release_number: nil))
+    ParseSbomWorker.expects(:perform_async).with(duplicate.id).returns(nil)
+    ParseSbomWorker.expects(:perform_async).with(eligible.id).returns("jid")
+    result = Package.ensure_popular_have_sboms(limit: 1)
+    assert_equal 1, result[:enqueued_for_parsing]
   end
 
   test "popular scans can run while the default queue is backed up" do
@@ -111,6 +146,7 @@ class SbomQueueTest < ActiveSupport::TestCase
   test "failed scans back off for a day even when duplicates are waiting" do
     @version.update!(last_synced_at: 1.hour.ago, last_synced_error: "timeout")
     ParseSbomWorker.expects(:perform_async).never
+    Package.ensure_popular_have_sboms
     Version.any_instance.expects(:parse_sbom).once
     ParseSbomWorker.new.perform(@version.id)
     travel 1.day do

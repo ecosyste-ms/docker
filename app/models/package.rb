@@ -182,42 +182,40 @@ class Package < ApplicationRecord
     @syft_version ||= `syft --version`.strip.split(' ').last
   end
 
+  def self.popular_sbom_candidates
+    Version.joins(:package)
+           .merge(active.where(has_sbom: false).where.not(downloads: nil))
+           .where(<<~SQL)
+             versions.number = packages.latest_release_number OR
+             (NULLIF(packages.latest_release_number, '') IS NULL AND versions.id = (
+               SELECT MIN(v.id) FROM versions v WHERE v.package_id = packages.id
+             ))
+           SQL
+           .where(<<~SQL, 1.day.ago)
+             versions.last_synced_error IS NULL OR versions.last_synced_at IS NULL OR
+             versions.last_synced_at < ? OR versions.published_at > versions.last_synced_at
+           SQL
+           .order("packages.downloads DESC, packages.id ASC").limit(1000)
+  end
+
   def self.ensure_popular_have_sboms(limit: 1000)
     processed = 0
     enqueued = 0
-    skipped = 0
 
-    packages = where(has_sbom: false).where.not(downloads: nil).order(downloads: :desc)
-    packages = packages.limit(limit) if limit
-
-    packages.each do |package|
+    available = [limit, ParseSbomWorker.available_slots].compact.min
+    candidates = available.positive? ? popular_sbom_candidates : []
+    candidates.each do |version|
       processed += 1
-
-      version = if package.latest_release_number.present?
-                  package.versions.find_by(number: package.latest_release_number)
-                else
-                  package.versions.first
-                end
-
-      if version
-        version.parse_sbom_async
+      if version.parse_sbom_async
         enqueued += 1
-        print "+"
-      else
-        skipped += 1
-        print "S"
-      end
-
-      if processed % 100 == 0
-        puts "\nProcessed: #{processed}, Enqueued: #{enqueued}, Skipped: #{skipped}"
+        break if enqueued >= available
       end
     end
 
-    puts "\n=== Complete ==="
+    puts "Processed: #{processed}, Enqueued: #{enqueued}"
     {
       total_processed: processed,
-      enqueued_for_parsing: enqueued,
-      skipped_no_versions: skipped
+      enqueued_for_parsing: enqueued
     }
   end
 end
