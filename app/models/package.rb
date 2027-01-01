@@ -46,7 +46,7 @@ class Package < ApplicationRecord
     if all_versions
       sync_all_versions
     else
-      sync_latest_release
+      sync_latest_release(json)
     end
   end
 
@@ -95,24 +95,17 @@ class Package < ApplicationRecord
     versions.order('published_at DESC nulls last, created_at desc').first
   end
 
-  def sync_latest_release
-    response = Faraday.get(packages_api_url) do |req|
-      req.headers['X-API-Key'] = ENV['ECOSYSTEMS_API_KEY'] if ENV['ECOSYSTEMS_API_KEY']
-    end
-    return unless response.success?
-    json = JSON.parse(response.body)
-
+  def sync_latest_release(json)
     number = json["latest_release_number"] || "latest"
     published_at = json["latest_release_published_at"]
 
-    if latest_release_published_at && published_at && latest_release_published_at == Time.parse(published_at)
-      latest_release.parse_sbom_async if latest_release.outdated?
-      return
-    end
-
-    version = versions.find_or_create_by(number: number)
+    version = versions.find_or_create_by!(number: number)
     version.published_at = published_at
-    version.save
+    if version.will_save_change_to_published_at?
+      version.syft_version = nil
+      version.last_synced_error = nil
+    end
+    version.save! if version.changed?
     version.parse_sbom_async
 
     self.update(

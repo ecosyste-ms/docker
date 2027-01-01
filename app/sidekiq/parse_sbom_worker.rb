@@ -3,6 +3,7 @@ class ParseSbomWorker
   sidekiq_options lock: :until_executed, lock_expiration: 20.minutes.to_i
 
   def perform(version_id)
-    Version.find_by_id(version_id).try(:parse_sbom)
+    version = Version.find_by(id: version_id)
+    version.parse_sbom if version&.needs_sbom?
   end
 end
