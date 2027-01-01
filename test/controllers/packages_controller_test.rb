@@ -11,6 +11,12 @@ class PackagesControllerTest < ActionDispatch::IntegrationTest
   end
 
   context "GET #index" do
+    should "use the daily ecosystem totals without scanning package usages" do
+      create(:ecosystem, :npm)
+      assert_no_queries_match(/FROM "package_usages"/) { get packages_path }
+      assert_equal Ecosystem.count, assigns(:stats)[:total_ecosystems]
+    end
+
     should "return successful response" do
       get packages_path
       
