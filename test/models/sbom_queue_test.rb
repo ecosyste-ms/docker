@@ -2,13 +2,25 @@ require "test_helper"
 require "sidekiq/capsule"
 
 class SbomQueueTest < ActiveSupport::TestCase
-  test "Sidekiq polls both scan queues without strict priority" do
+  test "metadata sync has a dedicated thread while both scan queues share one" do
+    @package.sync_async
+    @version.parse_sbom_async
+    create(:version, package: @package, number: "2.0").parse_sbom_async(queue: "popular")
+
     config = YAML.load_file(Rails.root.join("config/sidekiq.yml"), permitted_classes: [Symbol])
     capsule = Sidekiq::Config.new.default_capsule
     capsule.queues = config.fetch(:queues)
+    assert_equal 1, config.fetch(:concurrency)
     assert_equal :weighted, capsule.mode
-    assert_includes capsule.queues, "default"
-    assert_includes capsule.queues, "popular"
+    assert_equal ParseSbomWorker.jobs.pluck("queue").sort, capsule.queues.uniq.sort
+
+    sync = config.fetch(:capsules).fetch("sync")
+    assert_equal 1, sync.fetch(:concurrency)
+    assert_equal [SyncPackageWorker.jobs.last.fetch("queue")], sync.fetch(:queues)
+    assert_empty sync.fetch(:queues) & capsule.queues
+  ensure
+    ParseSbomWorker.clear
+    SyncPackageWorker.clear
   end
 
   setup do

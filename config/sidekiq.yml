@@ -1,6 +1,10 @@
 ---
-:concurrency: 2
+:concurrency: 1
 :queues:
-  - [sync, 4]
   - [popular, 2]
   - [default, 1]
+:capsules:
+  sync:
+    :concurrency: 1
+    :queues:
+      - sync
