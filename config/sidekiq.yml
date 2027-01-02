@@ -1,6 +1,10 @@
 ---
-:concurrency: 2
+:concurrency: <%= Integer(ENV.fetch("SCAN_CONCURRENCY", "1"), 10) %>
 :queues:
-  - [sync, 4]
   - [popular, 2]
   - [default, 1]
+:capsules:
+  sync:
+    :concurrency: <%= Integer(ENV.fetch("SYNC_CONCURRENCY", "1"), 10) %>
+    :queues:
+      - sync
