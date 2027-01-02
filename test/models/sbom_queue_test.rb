@@ -1,26 +1,31 @@
 require "test_helper"
-require "sidekiq/capsule"
+require "open3"
 
 class SbomQueueTest < ActiveSupport::TestCase
-  test "metadata sync has a dedicated thread while both scan queues share one" do
-    @package.sync_async
-    @version.parse_sbom_async
-    create(:version, package: @package, number: "2.0").parse_sbom_async(queue: "popular")
+  def sidekiq_capsules(scan: nil, sync: nil)
+    env = { "SCAN_CONCURRENCY" => scan, "SYNC_CONCURRENCY" => sync }
+    # Loading Sidekiq::CLI in the test process switches Sidekiq into server mode.
+    output, error, status = Open3.capture3(env, RbConfig.ruby, "-rbundler/setup", "-e", <<~RUBY)
+      require "sidekiq/cli"
+      cli = Sidekiq::CLI.new
+      cli.parse(["-C", "config/sidekiq.yml"])
+      puts JSON.generate(cli.config.capsules.transform_values { |c| [c.concurrency, c.queues.tally] })
+    RUBY
+    assert status.success?, error
+    JSON.parse(output)
+  end
 
-    config = YAML.load_file(Rails.root.join("config/sidekiq.yml"), permitted_classes: [Symbol])
-    capsule = Sidekiq::Config.new.default_capsule
-    capsule.queues = config.fetch(:queues)
-    assert_equal 1, config.fetch(:concurrency)
-    assert_equal :weighted, capsule.mode
-    assert_equal ParseSbomWorker.jobs.pluck("queue").sort, capsule.queues.uniq.sort
+  test "metadata sync and weighted scans default to one thread each" do
+    assert_equal({
+      "default" => [1, { "popular" => 2, "default" => 1 }],
+      "sync" => [1, { "sync" => 1 }]
+    }, sidekiq_capsules)
+  end
 
-    sync = config.fetch(:capsules).fetch("sync")
-    assert_equal 1, sync.fetch(:concurrency)
-    assert_equal [SyncPackageWorker.jobs.last.fetch("queue")], sync.fetch(:queues)
-    assert_empty sync.fetch(:queues) & capsule.queues
-  ensure
-    ParseSbomWorker.clear
-    SyncPackageWorker.clear
+  test "scan and sync thread counts can be set independently" do
+    capsules = sidekiq_capsules(scan: "2", sync: "3")
+    assert_equal 2, capsules.fetch("default").first
+    assert_equal 3, capsules.fetch("sync").first
   end
 
   setup do
@@ -44,6 +49,7 @@ class SbomQueueTest < ActiveSupport::TestCase
     Package.sync_popular
     Package.resync_outdated
     assert_equal [@package.id], SyncPackageWorker.jobs.last["args"]
+    assert_equal "sync", SyncPackageWorker.jobs.last["queue"]
     SyncPackageWorker.drain
     assert_equal "Fresh metadata", @package.reload.description
     assert_equal "2.0", @package.latest_release_number
@@ -242,6 +248,7 @@ class SbomQueueTest < ActiveSupport::TestCase
     @queue.stubs(:size).returns(0)
     SyncPackageWorker.new.perform(@package.id)
     assert_equal [@version.id], ParseSbomWorker.jobs.last["args"]
+    assert_equal "default", ParseSbomWorker.jobs.last["queue"]
   ensure
     ParseSbomWorker.clear
   end

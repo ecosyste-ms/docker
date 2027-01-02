@@ -1,10 +1,17 @@
+<%
+threads = lambda do |name|
+  count = Integer(ENV.fetch(name, "1"), 10)
+  raise "#{name} must be positive" unless count.positive?
+  count
+end
+%>
 ---
-:concurrency: 1
+:concurrency: <%= threads.call("SCAN_CONCURRENCY") %>
 :queues:
   - [popular, 2]
   - [default, 1]
 :capsules:
   sync:
-    :concurrency: 1
+    :concurrency: <%= threads.call("SYNC_CONCURRENCY") %>
     :queues:
       - sync
